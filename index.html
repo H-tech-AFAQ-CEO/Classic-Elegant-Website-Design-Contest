@@ -1,0 +1,1665 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>chess-intelligence — profile your next opponent</title>
+<meta name="description" content="Search the web's PGN files by player or by board position. Profile your next opponent before they make a move." />
+
+<!-- ============================================================
+     FAVICON — pawn-in-a-fedora silhouette, inlined as a data URI
+     so this single file is fully self-contained. Validated at 16px:
+     one silhouette, one accent color, no fine detail.
+     ============================================================ -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312141c'/%3E%3Cpath d='M16 6c-2.2 0-4 1.8-4 4 0 1.3.6 2.5 1.6 3.2-1.7.9-2.9 2.6-3.1 4.6h11c-.2-2-1.4-3.7-3.1-4.6 1-.7 1.6-1.9 1.6-3.2 0-2.2-1.8-4-4-4z' fill='%23f4ecda'/%3E%3Cpath d='M9 19h14v2.4H9z' fill='%23f4ecda'/%3E%3Cpath d='M7.5 18.6c1.6-1.4 3.6-2.1 5.4-1.4.9.3 1.9.3 2.8 0 .9-.3 1.9-.3 2.8 0 1.8-.7 3.8 0 5.4 1.4-1 .2-2.1.5-2.6 1.3-1.9-.6-3-.1-4 .4-1.2.5-2.8.5-4 0-1-.5-2.1-1-4-.4-.5-.8-1.6-1.1-2.6-1.3z' fill='%23c89b3c'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312141c'/%3E%3Cpath d='M16 6c-2.2 0-4 1.8-4 4 0 1.3.6 2.5 1.6 3.2-1.7.9-2.9 2.6-3.1 4.6h11c-.2-2-1.4-3.7-3.1-4.6 1-.7 1.6-1.9 1.6-3.2 0-2.2-1.8-4-4-4z' fill='%23f4ecda'/%3E%3Cpath d='M9 19h14v2.4H9z' fill='%23f4ecda'/%3E%3Cpath d='M7.5 18.6c1.6-1.4 3.6-2.1 5.4-1.4.9.3 1.9.3 2.8 0 .9-.3 1.9-.3 2.8 0 1.8-.7 3.8 0 5.4 1.4-1 .2-2.1.5-2.6 1.3-1.9-.6-3-.1-4 .4-1.2.5-2.8.5-4 0-1-.5-2.1-1-4-.4-.5-.8-1.6-1.1-2.6-1.3z' fill='%23c89b3c'/%3E%3C/svg%3E" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700;9..144,900&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* =============================================================
+   TOKENS — palette + type system in one place for easy tuning
+   ============================================================= */
+:root{
+  --ink:        #12141c;
+  --ink-soft:   #1b1f2b;
+  --panel:      #1e2330;
+  --panel-line: rgba(200,155,60,.22);
+  --paper:      #f4ecda;
+  --paper-dim:  #e8dcc0;
+  --brass:      #c89b3c;
+  --brass-bright:#e2ba5a;
+  --red:        #b23a2e;
+  --fog:        #93a0b8;
+  --text-hi:    #f4f2ec;
+  --text-dim:   #aab0c2;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-body: "Inter", system-ui, sans-serif;
+
+  --radius-lg: 22px;
+  --radius-md: 12px;
+  --radius-sm: 6px;
+  --wrap: 1180px;
+}
+
+*{ box-sizing: border-box; }
+html{ scroll-behavior: smooth; }
+body{
+  margin: 0;
+  background: var(--ink);
+  color: var(--text-hi);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+img,svg{ display:block; max-width:100%; }
+a{ color: inherit; }
+button{ font-family: inherit; }
+
+.wrap{
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+/* faint vignette so the dark ink isn't a flat void */
+body::before{
+  content:"";
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, rgba(200,155,60,0.07), transparent 60%),
+    radial-gradient(900px 500px at 100% 10%, rgba(178,58,46,0.05), transparent 55%);
+}
+
+.eyebrow{
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--brass);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.eyebrow::before{
+  content:"";
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 3px rgba(178,58,46,.22);
+}
+
+/* =============================================================
+   HEADER
+   ============================================================= */
+.site-header{
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(18,20,28,.86);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--panel-line);
+}
+.site-header .wrap{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+}
+.brand{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.brand-mark{ width: 32px; height: 32px; flex-shrink: 0; }
+.brand-word{
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  color: var(--text-hi);
+}
+.brand-word em{
+  font-style: normal;
+  color: var(--brass);
+}
+nav.primary-nav{
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+nav.primary-nav a{
+  text-decoration: none;
+  font-size: 14px;
+  color: var(--text-dim);
+  transition: color .15s ease;
+}
+nav.primary-nav a:hover, nav.primary-nav a:focus-visible{ color: var(--text-hi); }
+.btn-signin{
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 8px 16px;
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  color: var(--text-dim) !important;
+}
+.btn-signin:hover, .btn-signin:focus-visible{ border-color: var(--brass); color: var(--brass) !important; }
+
+.nav-toggle{
+  display: none;
+  width: 38px; height: 38px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  color: var(--text-hi);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* =============================================================
+   HERO
+   ============================================================= */
+.hero{
+  position: relative;
+  padding: 88px 0 70px;
+  text-align: center;
+  overflow: hidden;
+}
+.hero-mascot{
+  width: 108px;
+  margin: 0 auto 6px;
+  animation: bob 5s ease-in-out infinite;
+}
+.hero-mascot.is-scanning .binoculars{ animation: scan 2.6s ease-in-out infinite; transform-origin: 60px 50px; }
+@keyframes bob{
+  0%,100%{ transform: translateY(0) rotate(-1deg); }
+  50%{ transform: translateY(-8px) rotate(1deg); }
+}
+@keyframes scan{
+  0%,100%{ transform: rotate(0deg); }
+  50%{ transform: rotate(6deg); }
+}
+.hero .eyebrow{ margin-bottom: 18px; }
+.wordmark{
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(40px, 7vw, 76px);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin: 0 0 18px;
+}
+.wordmark em{
+  font-style: normal;
+  color: var(--brass);
+}
+.tagline{
+  font-size: clamp(16px, 2vw, 19px);
+  color: var(--text-dim);
+  max-width: 560px;
+  margin: 0 auto 48px;
+}
+
+/* -------- unified search surface -------- */
+.search-surface{
+  position: relative;
+  max-width: 980px;
+  margin: 0 auto;
+  background: linear-gradient(180deg, var(--panel), var(--ink-soft));
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-lg);
+  padding: 40px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 32px;
+  align-items: start;
+  box-shadow: 0 30px 60px -25px rgba(0,0,0,.6);
+  text-align: left;
+}
+/* folder-tab flourish — the page's signature device */
+.search-surface::before{
+  content: "FILE NO. 0e4-01";
+  position: absolute;
+  top: -17px; left: 40px;
+  background: var(--brass);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  font-weight: 600;
+  padding: 6px 14px 5px;
+  border-radius: 8px 8px 0 0;
+}
+
+.search-mode h2{
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--fog);
+  margin: 0 0 14px;
+  font-weight: 500;
+}
+
+/* Mode A: name / FIDE */
+.search-bar{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--ink);
+  border: 1.5px solid var(--panel-line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.search-bar:focus-within{
+  border-color: var(--brass);
+  box-shadow: 0 0 0 4px rgba(200,155,60,.14);
+}
+.search-bar svg{ flex-shrink: 0; color: var(--brass); }
+.search-bar input{
+  border: 0; background: transparent; outline: 0;
+  color: var(--text-hi);
+  font-family: var(--font-body);
+  font-size: 15px;
+  width: 100%;
+}
+.search-bar input::placeholder{ color: var(--text-dim); }
+.search-bar button{
+  flex-shrink: 0;
+  background: var(--brass);
+  color: var(--ink);
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .15s ease, opacity .15s ease;
+  min-width: 92px;
+}
+.search-bar button:hover, .search-bar button:focus-visible{ background: var(--brass-bright); }
+.search-bar button[disabled]{ opacity: .7; cursor: progress; }
+.mode-helper{
+  margin: 12px 2px 0;
+  font-size: 13px;
+  color: var(--fog);
+  min-height: 18px;
+}
+.mode-helper svg{ display:inline; vertical-align: -3px; margin-right: 5px; }
+
+/* divider */
+.divider{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  align-self: stretch;
+}
+.divider::before,
+.divider::after{
+  content:"";
+  position: absolute;
+  left: 50%; width: 1px;
+  background: var(--panel-line);
+}
+.divider::before{ top: 0; height: 42%; }
+.divider::after{ bottom: 0; height: 42%; }
+.divider span{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  color: var(--ink);
+  background: var(--brass);
+  border-radius: 50%;
+  width: 34px; height: 34px;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1;
+  transform: rotate(-8deg);
+}
+
+/* Mode B: board */
+.board-panel{
+  background: var(--ink);
+  border: 1.5px solid var(--panel-line);
+  border-radius: 14px;
+  padding: 16px;
+}
+.board-toolbar{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.turn-badge{
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .06em;
+  color: var(--text-dim);
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  padding: 5px 10px 5px 8px;
+}
+.turn-badge i{
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  display: block;
+  transition: background .15s ease;
+}
+.turn-badge.is-black i{ background: var(--ink-soft); border-color: var(--paper); }
+.board-tools{ display: flex; gap: 6px; }
+.board-tools button{
+  width: 30px; height: 30px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, transform .15s ease;
+}
+.board-tools button:hover, .board-tools button:focus-visible{ color: var(--brass); border-color: var(--brass); }
+.board-tools button:active{ transform: scale(.92); }
+
+/* --- the placeholder board: correctly framed, no board logic --- */
+.board-frame{
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  grid-template-rows: 1fr 20px;
+  gap: 4px;
+}
+.board-placeholder{
+  grid-column: 2; grid-row: 1;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(45deg, var(--ink-soft) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--ink-soft) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--ink-soft) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--ink-soft) 75%);
+  background-size: 25% 25%;
+  background-position: 0 0, 0 12.5%, 12.5% -12.5%, -12.5% 0;
+  outline: 1px solid var(--panel-line);
+}
+.board-placeholder .reticle{
+  position: absolute; width: 22px; height: 22px;
+  border: 2px solid var(--red);
+  opacity: .85;
+  transition: opacity .2s ease;
+}
+.board-placeholder.is-armed .reticle{ opacity: 1; border-color: var(--brass-bright); }
+.board-placeholder .reticle.tl{ top: 8px; left: 8px; border-right: 0; border-bottom: 0; }
+.board-placeholder .reticle.tr{ top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
+.board-placeholder .reticle.bl{ bottom: 8px; left: 8px; border-right: 0; border-top: 0; }
+.board-placeholder .reticle.br{ bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
+.board-placeholder .board-caption{
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  text-align: center;
+  padding: 20px;
+}
+.board-placeholder .board-caption span{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .05em;
+  background: rgba(18,20,28,.82);
+  color: var(--paper);
+  padding: 8px 12px;
+  border-radius: 8px;
+  line-height: 1.5;
+}
+.files, .ranks{
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--fog);
+  display: flex;
+}
+.files{
+  grid-column: 2; grid-row: 2;
+  justify-content: space-around;
+  align-items: center;
+}
+.ranks{
+  grid-column: 1; grid-row: 1;
+  flex-direction: column-reverse;
+  justify-content: space-around;
+  align-items: center;
+}
+
+.board-footer{
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.fen-input{
+  flex: 1;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: var(--text-hi);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: 0;
+}
+.fen-input:focus{ border-color: var(--brass); }
+.fen-input::placeholder{ color: var(--text-dim); }
+.btn-search-position{
+  flex-shrink: 0;
+  background: var(--brass);
+  color: var(--ink);
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s ease, opacity .15s ease;
+  min-width: 150px;
+}
+.btn-search-position:hover, .btn-search-position:focus-visible{ background: var(--brass-bright); }
+.btn-search-position[disabled]{ opacity: .7; cursor: progress; }
+
+/* =============================================================
+   DOSSIER / RESULTS PREVIEW
+   ============================================================= */
+.dossier{
+  padding: 90px 0 100px;
+  position: relative;
+  z-index: 1;
+}
+.dossier .section-head{
+  text-align: center;
+  max-width: 560px;
+  margin: 0 auto 44px;
+}
+.section-head h2{
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4vw, 38px);
+  margin: 14px 0 10px;
+  font-weight: 600;
+}
+.section-head p{ color: var(--text-dim); margin:0; }
+
+.case-file{
+  max-width: 900px;
+  margin: 0 auto;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  position: relative;
+  box-shadow: 0 40px 80px -30px rgba(0,0,0,.55);
+  transform: rotate(-0.4deg);
+}
+.case-file::before{
+  content: "EXHIBIT A — SAMPLE FINDINGS";
+  position: absolute;
+  top: -18px; left: 28px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  padding: 7px 14px;
+  border-radius: 8px 8px 0 0;
+}
+.case-file .paperclip{
+  position: absolute;
+  top: -14px; right: 34px;
+  width: 30px; height: 46px;
+  color: var(--fog);
+  filter: drop-shadow(0 4px 4px rgba(0,0,0,.35));
+}
+.case-file-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26px 30px 18px;
+  border-bottom: 2px dashed var(--paper-dim);
+}
+.case-file-head .redacted{
+  height: 12px;
+  width: 130px;
+  background: var(--ink);
+  border-radius: 2px;
+  opacity: .82;
+}
+.case-file-head .stamp{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: var(--red);
+  border: 1.5px solid var(--red);
+  padding: 4px 10px;
+  border-radius: 4px;
+  transform: rotate(-6deg);
+  font-weight: 600;
+}
+
+.result-row{
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 30px;
+  border-bottom: 1px solid var(--paper-dim);
+}
+.result-row:last-child{ border-bottom: 0; }
+.result-thumb{
+  width: 46px; height: 46px;
+  border-radius: 8px;
+  background-color: var(--ink);
+  background-image:
+    linear-gradient(45deg, var(--paper) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--paper) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--paper) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--paper) 75%);
+  background-size: 25% 25%;
+  background-position: 0 0, 0 12.5%, 12.5% -12.5%, -12.5% 0;
+  flex-shrink: 0;
+}
+.result-meta{ min-width: 0; }
+.result-players{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 15px;
+  flex-wrap: wrap;
+}
+.result-players .avatar{
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.result-players .elo{
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--fog);
+}
+.result-vs{ color:#a89f88; }
+.result-snippet{
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #6b6350;
+  margin-top: 5px;
+}
+.result-date{
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fog);
+  white-space: nowrap;
+}
+.result-pgn{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .05em;
+  text-decoration: none;
+  color: var(--ink);
+  background: var(--brass);
+  padding: 7px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: background .15s ease;
+}
+.result-pgn:hover, .result-pgn:focus-visible{ background: var(--brass-bright); }
+
+.case-file-foot{
+  padding: 16px 30px 24px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fog);
+  text-align: center;
+}
+
+/* =============================================================
+   HOW IT WORKS
+   ============================================================= */
+.how{
+  padding: 20px 0 110px;
+  position: relative; z-index: 1;
+}
+.how .section-head{ text-align:center; max-width: 520px; margin: 0 auto 56px; }
+
+.trail{
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+  max-width: 980px;
+  margin: 0 auto;
+  position: relative;
+}
+.trail::before{
+  content:"";
+  position: absolute;
+  top: 26px; left: 12%; right: 12%;
+  height: 0;
+  border-top: 2px dashed var(--panel-line);
+  z-index: 0;
+}
+.step{
+  position: relative;
+  z-index: 1;
+  padding: 0 8px;
+}
+.step .num{
+  width: 52px; height: 52px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1.5px solid var(--brass);
+  color: var(--brass);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+.step .num svg{ width: 60%; height: 60%; }
+.step h3{
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.step p{ color: var(--text-dim); font-size: 14.5px; margin: 0; }
+
+/* =============================================================
+   FOOTER
+   ============================================================= */
+footer.site-footer{
+  border-top: 1px solid var(--panel-line);
+  padding: 48px 0 40px;
+  position: relative; z-index: 1;
+}
+footer.site-footer .wrap{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.footer-brand{ display: flex; gap: 12px; align-items: flex-start; max-width: 380px; }
+.footer-brand .foot-mascot{ width: 44px; flex-shrink: 0; }
+.footer-brand p{ color: var(--text-dim); font-size: 13.5px; margin: 6px 0 0; }
+.footer-brand .brand-word{ font-size: 17px; }
+.footer-links{
+  display: flex;
+  gap: 32px;
+  flex-wrap: wrap;
+}
+.footer-col h4{
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--fog);
+  margin: 0 0 12px;
+  font-weight: 500;
+}
+.footer-col a{
+  display: block;
+  text-decoration: none;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  margin-bottom: 8px;
+}
+.footer-col a:hover, .footer-col a:focus-visible{ color: var(--brass); }
+.footer-quip{
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--panel-line);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--fog);
+}
+.footer-quip span{ color: var(--brass); }
+
+/* toast for demo JS feedback */
+.toast{
+  position: fixed;
+  left: 50%; bottom: 26px;
+  transform: translateX(-50%) translateY(20px);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  box-shadow: 0 20px 40px -12px rgba(0,0,0,.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .25s ease, transform .25s ease;
+  z-index: 100;
+  max-width: 90vw;
+}
+.toast.is-visible{
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* visible keyboard focus everywhere */
+a:focus-visible, button:focus-visible, input:focus-visible{
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* =============================================================
+   RESPONSIVE
+   ============================================================= */
+@media (max-width: 880px){
+  .search-surface{
+    grid-template-columns: 1fr;
+    padding: 28px 22px;
+  }
+  .divider{ flex-direction: row; padding: 4px 0; }
+  .divider::before, .divider::after{
+    top: 50%; left: 0; height: 1px; width: 42%;
+  }
+  .divider::before{ left: 0; }
+  .divider::after{ right: 0; left: auto; }
+  .trail{ grid-template-columns: 1fr; gap: 40px; }
+  .trail::before{ display: none; }
+  .result-row{
+    grid-template-columns: auto 1fr;
+    row-gap: 6px;
+  }
+  .result-date, .result-pgn{ grid-column: 2; justify-self: start; }
+
+  .nav-toggle{ display: flex; }
+  nav.primary-nav{
+    position: fixed;
+    top: 72px; left: 0; right: 0;
+    background: var(--ink-soft);
+    border-bottom: 1px solid var(--panel-line);
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 14px 32px 20px;
+    transform: translateY(-8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+  }
+  nav.primary-nav a{ display: block; padding: 10px 0; width: 100%; }
+  nav.primary-nav.is-open{
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+}
+@media (max-width: 560px){
+  .wrap{ padding: 0 20px; }
+  .hero{ padding: 56px 0 48px; }
+  .case-file-head{ flex-direction: column; align-items: flex-start; gap: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce){
+  html{ scroll-behavior: auto; }
+  .hero-mascot, .hero-mascot.is-scanning .binoculars{ animation: none; }
+}
+
+/* =============================================================
+   PREMIUM SECTIONS — stats, features, testimonials, faq, cta
+   ============================================================= */
+.divider-rule{
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+.divider-rule::after{
+  content:"";
+  display:block;
+  height:1px;
+  background: linear-gradient(90deg, transparent, var(--panel-line) 20%, var(--panel-line) 80%, transparent);
+}
+
+/* STATS */
+.stats{
+  padding: 72px 0 88px;
+  position: relative; z-index: 1;
+}
+.stats-grid{
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  border: 1px solid var(--panel-line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(30,35,48,.6), rgba(30,35,48,.25));
+  overflow: hidden;
+  backdrop-filter: blur(6px);
+}
+.stat{
+  padding: 32px 28px;
+  border-right: 1px solid var(--panel-line);
+  position: relative;
+}
+.stat:last-child{ border-right: none; }
+.stat .num{
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 42px;
+  line-height: 1;
+  color: var(--paper);
+  letter-spacing: -0.02em;
+}
+.stat .num span{ color: var(--brass); }
+.stat .lbl{
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--fog);
+}
+
+/* FEATURES */
+.features{
+  padding: 60px 0 110px;
+  position: relative; z-index: 1;
+}
+.features .section-head{ text-align:center; max-width: 620px; margin: 0 auto 56px; }
+.feature-grid{
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+.feature{
+  padding: 28px 26px;
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(30,35,48,.55), rgba(18,20,28,.6));
+  transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+.feature:hover{
+  transform: translateY(-3px);
+  border-color: rgba(200,155,60,.4);
+  box-shadow: 0 24px 48px -24px rgba(0,0,0,.6);
+}
+.feature .ico{
+  width: 44px; height: 44px;
+  border-radius: 10px;
+  background: rgba(200,155,60,.12);
+  border: 1px solid rgba(200,155,60,.35);
+  color: var(--brass);
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 18px;
+}
+.feature .ico svg{ width: 22px; height: 22px; }
+.feature h3{
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  color: var(--paper);
+}
+.feature p{
+  color: var(--text-dim);
+  font-size: 14.5px;
+  line-height: 1.55;
+  margin: 0;
+}
+
+/* TESTIMONIALS */
+.voices{
+  padding: 40px 0 110px;
+  position: relative; z-index: 1;
+}
+.voices .section-head{ text-align:center; max-width: 560px; margin: 0 auto 48px; }
+.voice-grid{
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+.voice{
+  padding: 26px 24px 22px;
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  background: var(--panel);
+  position: relative;
+}
+.voice::before{
+  content: "\201C";
+  position: absolute;
+  top: -18px; left: 18px;
+  font-family: var(--font-display);
+  font-size: 72px;
+  line-height: 1;
+  color: var(--brass);
+  opacity: .6;
+}
+.voice blockquote{
+  margin: 4px 0 20px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--paper);
+  font-weight: 500;
+}
+.voice .who{
+  display: flex; align-items: center; gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--panel-line);
+}
+.voice .avatar{
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brass), var(--red));
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 13px;
+  display: flex; align-items: center; justify-content: center;
+}
+.voice .who .name{ font-size: 13.5px; color: var(--paper); font-weight: 500; }
+.voice .who .role{ font-family: var(--font-mono); font-size: 11px; color: var(--fog); letter-spacing: .06em; }
+
+/* FAQ */
+.faq{
+  padding: 20px 0 110px;
+  position: relative; z-index: 1;
+}
+.faq .section-head{ text-align:center; max-width: 520px; margin: 0 auto 40px; }
+.faq-list{
+  max-width: 780px;
+  margin: 0 auto;
+  border-top: 1px solid var(--panel-line);
+}
+.faq-item{
+  border-bottom: 1px solid var(--panel-line);
+}
+.faq-item summary{
+  list-style: none;
+  cursor: pointer;
+  padding: 22px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--paper);
+}
+.faq-item summary::-webkit-details-marker{ display:none; }
+.faq-item summary .plus{
+  width: 22px; height: 22px;
+  border: 1px solid var(--brass);
+  border-radius: 50%;
+  color: var(--brass);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: transform .25s ease;
+}
+.faq-item[open] summary .plus{ transform: rotate(45deg); }
+.faq-item .answer{
+  padding: 0 4px 22px;
+  color: var(--text-dim);
+  font-size: 14.5px;
+  line-height: 1.65;
+  max-width: 640px;
+}
+
+/* CTA */
+.cta{
+  padding: 20px 0 120px;
+  position: relative; z-index: 1;
+}
+.cta-card{
+  position: relative;
+  overflow: hidden;
+  padding: 64px 48px;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(200,155,60,.18), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, rgba(178,58,46,.15), transparent 55%),
+    linear-gradient(180deg, #1b1f2b, #12141c);
+  border: 1px solid var(--panel-line);
+  text-align: center;
+}
+.cta-card::before{
+  content:"";
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(200,155,60,.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(200,155,60,.05) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(ellipse at center, black 40%, transparent 75%);
+  pointer-events: none;
+}
+.cta-card > *{ position: relative; }
+.cta-card .eyebrow{ justify-content:center; margin-bottom: 18px; }
+.cta-card h2{
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 600;
+  margin: 0 auto 14px;
+  max-width: 640px;
+  color: var(--paper);
+  letter-spacing: -0.01em;
+}
+.cta-card p{
+  color: var(--text-dim);
+  max-width: 500px;
+  margin: 0 auto 28px;
+  font-size: 15.5px;
+}
+.cta-actions{
+  display: inline-flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.btn-primary{
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 13px 22px;
+  border-radius: 10px;
+  background: var(--brass);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border: 1px solid var(--brass);
+  transition: background .2s ease, transform .2s ease;
+}
+.btn-primary:hover{ background: var(--brass-bright); transform: translateY(-1px); }
+.btn-ghost{
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 13px 22px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-decoration: none;
+  border: 1px solid var(--panel-line);
+  transition: border-color .2s ease, color .2s ease;
+}
+.btn-ghost:hover{ border-color: var(--brass); color: var(--brass); }
+
+@media (max-width: 880px){
+  .stats-grid{ grid-template-columns: repeat(2, 1fr); }
+  .stat:nth-child(2){ border-right: none; }
+  .stat:nth-child(1), .stat:nth-child(2){ border-bottom: 1px solid var(--panel-line); }
+  .feature-grid, .voice-grid{ grid-template-columns: 1fr; }
+  .cta-card{ padding: 48px 24px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     HEADER
+     ============================================================ -->
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#1e2330"/>
+        <path d="M16 6c-2.2 0-4 1.8-4 4 0 1.3.6 2.5 1.6 3.2-1.7.9-2.9 2.6-3.1 4.6h11c-.2-2-1.4-3.7-3.1-4.6 1-.7 1.6-1.9 1.6-3.2 0-2.2-1.8-4-4-4z" fill="#f4ecda"/>
+        <path d="M9 19h14v2.4H9z" fill="#f4ecda"/>
+        <path d="M7.5 18.6c1.6-1.4 3.6-2.1 5.4-1.4.9.3 1.9.3 2.8 0 .9-.3 1.9-.3 2.8 0 1.8-.7 3.8 0 5.4 1.4-1 .2-2.1.5-2.6 1.3-1.9-.6-3-.1-4 .4-1.2.5-2.8.5-4 0-1-.5-2.1-1-4-.4-.5-.8-1.6-1.1-2.6-1.3z" fill="#c89b3c"/>
+      </svg>
+      <span class="brand-word">chess<em>·</em>intelligence</span>
+    </a>
+
+    <button class="nav-toggle" id="navToggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="primaryNav" type="button">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
+
+    <nav class="primary-nav" id="primaryNav">
+      <a href="#how">How it works</a>
+      <a href="#about">About</a>
+      <a class="btn-signin" href="#signin">Sign in</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ============================================================
+       HERO
+       ============================================================ -->
+  <section class="hero">
+    <div class="wrap">
+
+      <!-- mascot: pawn in a fedora with binoculars -->
+      <svg class="hero-mascot is-scanning" viewBox="0 0 120 130" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <ellipse cx="60" cy="122" rx="34" ry="6" fill="#000" opacity=".25"/>
+        <path d="M38 118c-2-24 2-44 8-54l-10-6 3-8 21 8 21-8 3 8-10 6c6 10 10 30 8 54z" fill="#2a3040" stroke="#12141c" stroke-width="2"/>
+        <path d="M60 66v52" stroke="#12141c" stroke-width="2"/>
+        <path d="M46 60l14 10 14-10-6 14-8 4-8-4z" fill="#1b1f2b"/>
+        <circle cx="60" cy="46" r="19" fill="#f4ecda" stroke="#12141c" stroke-width="2"/>
+        <path d="M33 42c2-13 12-22 27-22s25 9 27 22c-8-4-46-4-54 0z" fill="#12141c"/>
+        <ellipse cx="60" cy="42" rx="29" ry="5.5" fill="#12141c"/>
+        <path d="M50 38c2-4 6-6 10-6s8 2 10 6" stroke="#c89b3c" stroke-width="2" stroke-linecap="round"/>
+        <g class="binoculars" transform="translate(46 46)">
+          <rect x="0" y="0" width="11" height="9" rx="2.5" fill="#b23a2e"/>
+          <rect x="17" y="0" width="11" height="9" rx="2.5" fill="#b23a2e"/>
+          <rect x="9" y="2" width="10" height="4" fill="#b23a2e"/>
+        </g>
+      </svg>
+
+      <p class="eyebrow">Case file — open investigation</p>
+      <h1 class="wordmark">chess<em>-</em>intelligence</h1>
+      <p class="tagline">Profile your next opponent before they make a move. We crawl the web for every PGN they've ever left behind.</p>
+
+      <div class="search-surface">
+
+        <!-- MODE A — name / FIDE ID -->
+        <div class="search-mode search-mode--name">
+          <h2>Search by player</h2>
+          <form class="search-bar" id="nameSearchForm" role="search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="nameSearchInput" placeholder="Name or FIDE ID — e.g. Carlsen, or 1503014" aria-label="Search by player name or FIDE ID" />
+            <button type="submit" id="nameSearchBtn">Investigate</button>
+          </form>
+          <p class="mode-helper" id="nameSearchHelper">We'll dig up every game we can find on them.</p>
+        </div>
+
+        <div class="divider" aria-hidden="true"><span>OR</span></div>
+
+        <!-- MODE B — board position -->
+        <div class="search-mode search-mode--board">
+          <h2>Or hunt by opening</h2>
+          <p class="mode-helper" style="margin:-6px 0 12px;">Set the board, find what they play. Try 1.e4 and ask what he answers with.</p>
+
+          <div class="board-panel">
+            <div class="board-toolbar">
+              <span class="turn-badge" id="turnBadge"><i></i><span id="turnBadgeLabel">White to move</span></span>
+              <div class="board-tools">
+                <button title="Undo" aria-label="Undo last move" type="button" id="undoBtn">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-2"/></svg>
+                </button>
+                <button title="Reset board" aria-label="Reset board to starting position" type="button" id="resetBtn">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- correctly-sized placeholder container for the client's JS chessboard -->
+            <div class="board-frame">
+              <div class="board-placeholder" id="boardPlaceholder" role="img" aria-label="Interactive chess board will be mounted here by the site's board component">
+                <div class="reticle tl"></div>
+                <div class="reticle tr"></div>
+                <div class="reticle bl"></div>
+                <div class="reticle br"></div>
+                <div class="board-caption"><span>board component<br>mounts here</span></div>
+              </div>
+              <div class="ranks" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+              <div class="files" aria-hidden="true"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
+            </div>
+
+            <div class="board-footer">
+              <input class="fen-input" id="fenInput" type="text" placeholder="FEN (optional) — rnbqkbnr/pppp1ppp/…" aria-label="FEN input">
+              <button class="btn-search-position" type="button" id="positionSearchBtn">Search this position</button>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /search-surface -->
+    </div>
+  </section>
+
+  <!-- ============================================================
+       DOSSIER / RESULTS PREVIEW
+       ============================================================ -->
+  <section class="dossier" id="dossier">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" style="justify-content:center;">Sample findings</p>
+        <h2>This is what a dossier looks like</h2>
+        <p>Every match we recover from the web, laid out like classic search results — filed as evidence.</p>
+      </div>
+
+      <div class="case-file">
+        <svg class="paperclip" viewBox="0 0 24 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M8 6v20a4 4 0 0 0 8 0V9a2.5 2.5 0 0 0-5 0v15" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+
+        <div class="case-file-head">
+          <div class="redacted"></div>
+          <span class="stamp">Verified</span>
+        </div>
+
+        <div class="result-row">
+          <div class="result-thumb" aria-hidden="true"></div>
+          <div class="result-meta">
+            <div class="result-players">
+              <span class="avatar" style="background:#b23a2e;">MC</span>
+              M. Carlsen <span class="elo">2839</span>
+              <span class="result-vs">vs</span>
+              <span class="avatar" style="background:#3a5cb2;">HN</span>
+              H. Nakamura <span class="elo">2802</span>
+            </div>
+            <div class="result-snippet">Sicilian Defense, Najdorf — 1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6</div>
+          </div>
+          <div class="result-date">2024.03.11</div>
+          <a class="result-pgn" href="#">View PGN</a>
+        </div>
+
+        <div class="result-row">
+          <div class="result-thumb" aria-hidden="true"></div>
+          <div class="result-meta">
+            <div class="result-players">
+              <span class="avatar" style="background:#c89b3c;">DG</span>
+              D. Gukesh <span class="elo">2780</span>
+              <span class="result-vs">vs</span>
+              <span class="avatar" style="background:#6b6350;">IN</span>
+              I. Nepomniachtchi <span class="elo">2758</span>
+            </div>
+            <div class="result-snippet">Ruy Lopez, Berlin Defense — 1.e4 e5 2.Nf3 Nc6 3.Bb5 Nf6 4.O-O Nxe4</div>
+          </div>
+          <div class="result-date">2023.11.28</div>
+          <a class="result-pgn" href="#">View PGN</a>
+        </div>
+
+        <div class="result-row">
+          <div class="result-thumb" aria-hidden="true"></div>
+          <div class="result-meta">
+            <div class="result-players">
+              <span class="avatar" style="background:#3a5cb2;">AF</span>
+              A. Firouzja <span class="elo">2760</span>
+              <span class="result-vs">vs</span>
+              <span class="avatar" style="background:#b23a2e;">WS</span>
+              W. So <span class="elo">2751</span>
+            </div>
+            <div class="result-snippet">English Opening — 1.c4 e5 2.Nc3 Nf6 3.Nf3 Nc6 4.g3 d5 5.cxd5 Nxd5</div>
+          </div>
+          <div class="result-date">2023.08.02</div>
+          <a class="result-pgn" href="#">View PGN</a>
+        </div>
+
+        <div class="case-file-foot">3 of 1,204 games recovered · full dossier unlocks on search</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       HOW IT WORKS
+       ============================================================ -->
+  <section class="how" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" style="justify-content:center;">Method</p>
+        <h2>How the investigation runs</h2>
+      </div>
+
+      <div class="trail">
+        <div class="step">
+          <div class="num">01</div>
+          <h3>Name the target</h3>
+          <p>Search a player by name or FIDE ID — or set up the position you expect to face.</p>
+        </div>
+        <div class="step">
+          <div class="num">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><line x1="14.5" y1="14.5" x2="20" y2="20"/></svg>
+          </div>
+          <h3>We investigate</h3>
+          <p>Our crawler sweeps the open web for PGN files carrying their games, wherever they've been posted.</p>
+        </div>
+        <div class="step">
+          <div class="num">03</div>
+          <h3>Read the dossier</h3>
+          <p>Get every recovered game, their openings, and the tendencies that give the game away.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap divider-rule"></div>
+
+  <!-- ============================================================
+       STATS — quiet credibility strip
+       ============================================================ -->
+  <section class="stats">
+    <div class="wrap">
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="num">2.4<span>M+</span></div>
+          <div class="lbl">Games indexed</div>
+        </div>
+        <div class="stat">
+          <div class="num">180<span>K</span></div>
+          <div class="lbl">Players profiled</div>
+        </div>
+        <div class="stat">
+          <div class="num">14<span>K</span></div>
+          <div class="lbl">PGN sources crawled</div>
+        </div>
+        <div class="stat">
+          <div class="num">&lt;<span>1.2s</span></div>
+          <div class="lbl">Median dossier time</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       FEATURES — why the tool is different
+       ============================================================ -->
+  <section class="features" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" style="justify-content:center;">Field kit</p>
+        <h2>Everything you need to walk in prepared</h2>
+        <p>Six tools built to strip a stranger's repertoire down to habits, blindspots, and tells — before you meet them across the board.</p>
+      </div>
+
+      <div class="feature-grid">
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16" y1="16" x2="21" y2="21"/></svg>
+          </div>
+          <h3>Position search</h3>
+          <p>Arrange any position and pull up every recorded response — so you know their move before they play it.</p>
+        </div>
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-7"/></svg>
+          </div>
+          <h3>Opening breakdowns</h3>
+          <p>See exactly what they play as White and Black, with win rates, favorite lines, and the sidelines they avoid.</p>
+        </div>
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/></svg>
+          </div>
+          <h3>Time-control tells</h3>
+          <p>Filter by classical, rapid, or blitz. Habits shift with the clock — we surface each one separately.</p>
+        </div>
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v4H4z"/><path d="M4 12h10v8H4z"/><path d="M17 12h3v8h-3z"/></svg>
+          </div>
+          <h3>Case-file exports</h3>
+          <p>Print-ready PDFs and raw PGN downloads. Study the file offline, on the train, or on the tournament floor.</p>
+        </div>
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v6c0 5-3.5 8-8 8s-8-3-8-8V7z"/></svg>
+          </div>
+          <h3>Only what's public</h3>
+          <p>We index PGNs already on the open web. No scraped accounts, no private data — just the paper trail they left.</p>
+        </div>
+        <div class="feature">
+          <div class="ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 8-16 8 3-8z"/></svg>
+          </div>
+          <h3>Live updates</h3>
+          <p>The crawler runs every night. New tournaments, new games, new tells — waiting in the dossier by morning.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       TESTIMONIALS — voices from the field
+       ============================================================ -->
+  <section class="voices">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" style="justify-content:center;">Field reports</p>
+        <h2>What players are saying</h2>
+      </div>
+
+      <div class="voice-grid">
+        <article class="voice">
+          <blockquote>Pulled a full dossier on my round-one opponent the night before. Walked in knowing his Sicilian better than he did.</blockquote>
+          <div class="who">
+            <div class="avatar">SV</div>
+            <div>
+              <div class="name">Sofia V.</div>
+              <div class="role">FM · 2340</div>
+            </div>
+          </div>
+        </article>
+        <article class="voice">
+          <blockquote>I coach juniors. This has replaced three tabs of database searching. The opening breakdown alone is worth it.</blockquote>
+          <div class="who">
+            <div class="avatar">MK</div>
+            <div>
+              <div class="name">Marcus K.</div>
+              <div class="role">IM · Coach</div>
+            </div>
+          </div>
+        </article>
+        <article class="voice">
+          <blockquote>Position search is the killer feature. Set the board, get the answer — no more scrolling through 400 games by hand.</blockquote>
+          <div class="who">
+            <div class="avatar">AR</div>
+            <div>
+              <div class="name">Amelia R.</div>
+              <div class="role">Club player · 1980</div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       FAQ
+       ============================================================ -->
+  <section class="faq" id="faq">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow" style="justify-content:center;">Cleared for questions</p>
+        <h2>Frequently asked</h2>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Where do the games actually come from?<span class="plus">+</span></summary>
+          <div class="answer">Our crawler indexes PGN files published on the open web — tournament archives, club sites, personal blogs, federation records. If it's public, we find it. If it's behind a login, we don't touch it.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Is this ethical? It sounds like surveillance.<span class="plus">+</span></summary>
+          <div class="answer">Every game we surface was already published by someone — usually the player themselves. We're a search engine, not a scraper. If it wasn't on the open web, it wouldn't be in the dossier.</div>
+        </details>
+        <details class="faq-item">
+          <summary>Can I profile a specific opponent from a small local tournament?<span class="plus">+</span></summary>
+          <div class="answer">If they've ever had a game uploaded to a public source — a federation site, an online platform, a tournament report — yes. Coverage is thinner at club level but growing fast.</div>
+        </details>
+        <details class="faq-item">
+          <summary>What's the difference between name search and position search?<span class="plus">+</span></summary>
+          <div class="answer">Name search returns every recorded game for one player. Position search returns every recorded response to a specific board state, across all players — filter by name to see one opponent's answer.</div>
+        </details>
+        <details class="faq-item">
+          <summary>How much does it cost?<span class="plus">+</span></summary>
+          <div class="answer">Free for casual use. Paid tiers unlock unlimited dossier exports, private notebooks, and the full opening-tree explorer. Pricing goes live at launch.</div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================
+       CTA — final call
+       ============================================================ -->
+  <section class="cta">
+    <div class="wrap">
+      <div class="cta-card">
+        <p class="eyebrow">Ready to investigate</p>
+        <h2>Your next opponent has a paper trail. Read it.</h2>
+        <p>Free while in beta. No account required to pull your first dossier.</p>
+        <div class="cta-actions">
+          <a href="#" class="btn-primary">Open a case file</a>
+          <a href="#how" class="btn-ghost">See how it works</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============================================================
+     FOOTER
+     ============================================================ -->
+<footer class="site-footer" id="about">
+  <div class="wrap">
+    <div class="footer-brand">
+      <svg class="foot-mascot" viewBox="0 0 120 130" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M38 118c-2-24 2-44 8-54l-10-6 3-8 21 8 21-8 3 8-10 6c6 10 10 30 8 54z" fill="#2a3040" stroke="#12141c" stroke-width="2"/>
+        <circle cx="60" cy="46" r="19" fill="#f4ecda" stroke="#12141c" stroke-width="2"/>
+        <path d="M33 42c2-13 12-22 27-22s25 9 27 22c-8-4-46-4-54 0z" fill="#12141c"/>
+        <ellipse cx="60" cy="42" rx="29" ry="5.5" fill="#12141c"/>
+      </svg>
+      <div>
+        <span class="brand-word">chess<em style="font-style:normal;color:#c89b3c;">·</em>intelligence</span>
+        <p>A search engine for chess dossiers. We index public PGN files across the web so you can study any opponent before you sit down across from them.</p>
+      </div>
+    </div>
+
+    <div class="footer-links">
+      <div class="footer-col">
+        <h4>Product</h4>
+        <a href="#top">Search by player</a>
+        <a href="#top">Search by position</a>
+        <a href="#how">How it works</a>
+      </div>
+      <div class="footer-col">
+        <h4>Company</h4>
+        <a href="#about">About</a>
+        <a href="#contact">Contact</a>
+        <a href="#privacy">Privacy</a>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer-quip">Every game leaves a paper trail. <span>We just read it first.</span></p>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ============================================================
+     JS — light UI polish only. No board/piece logic: the client
+     drops in their own board component to replace #boardPlaceholder.
+     ============================================================ -->
+<script>
+(function(){
+  "use strict";
+
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+  function showToast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){
+      toastEl.classList.remove("is-visible");
+    }, 2600);
+  }
+
+  /* ---- mobile nav toggle ---- */
+  var navToggle = document.getElementById("navToggle");
+  var primaryNav = document.getElementById("primaryNav");
+  navToggle.addEventListener("click", function(){
+    var open = primaryNav.classList.toggle("is-open");
+    navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  primaryNav.addEventListener("click", function(e){
+    if (e.target.tagName === "A") {
+      primaryNav.classList.remove("is-open");
+      navToggle.setAttribute("aria-expanded", "false");
+    }
+  });
+
+  /* ---- name / FIDE search: demo submit state, no backend wired ---- */
+  var nameForm = document.getElementById("nameSearchForm");
+  var nameInput = document.getElementById("nameSearchInput");
+  var nameBtn = document.getElementById("nameSearchBtn");
+  var nameHelper = document.getElementById("nameSearchHelper");
+
+  nameForm.addEventListener("submit", function(e){
+    e.preventDefault();
+    var value = nameInput.value.trim();
+    if (!value) {
+      nameHelper.textContent = "Enter a name or FIDE ID to start the investigation.";
+      nameInput.focus();
+      return;
+    }
+    nameBtn.disabled = true;
+    nameBtn.textContent = "Investigating…";
+    nameHelper.textContent = "We'll dig up every game we can find on them.";
+    setTimeout(function(){
+      nameBtn.disabled = false;
+      nameBtn.textContent = "Investigate";
+      showToast("Demo: this would open the dossier for \u201c" + value + "\u201d.");
+    }, 900);
+  });
+
+  /* ---- board toolbar: UI-only feedback, no chess logic ---- */
+  var turnBadge = document.getElementById("turnBadge");
+  var turnBadgeLabel = document.getElementById("turnBadgeLabel");
+  var boardPlaceholder = document.getElementById("boardPlaceholder");
+  var undoBtn = document.getElementById("undoBtn");
+  var resetBtn = document.getElementById("resetBtn");
+  var isWhiteToMove = true;
+
+  undoBtn.addEventListener("click", function(){
+    isWhiteToMove = !isWhiteToMove;
+    turnBadge.classList.toggle("is-black", !isWhiteToMove);
+    turnBadgeLabel.textContent = isWhiteToMove ? "White to move" : "Black to move";
+    showToast("Demo: undo will step back one ply once the board component is wired in.");
+  });
+
+  resetBtn.addEventListener("click", function(){
+    isWhiteToMove = true;
+    turnBadge.classList.remove("is-black");
+    turnBadgeLabel.textContent = "White to move";
+    document.getElementById("fenInput").value = "";
+    boardPlaceholder.classList.add("is-armed");
+    setTimeout(function(){ boardPlaceholder.classList.remove("is-armed"); }, 500);
+    showToast("Board reset to the starting position.");
+  });
+
+  /* ---- position search: demo submit state ---- */
+  var positionBtn = document.getElementById("positionSearchBtn");
+  var fenInput = document.getElementById("fenInput");
+  positionBtn.addEventListener("click", function(){
+    positionBtn.disabled = true;
+    positionBtn.textContent = "Searching…";
+    setTimeout(function(){
+      positionBtn.disabled = false;
+      positionBtn.textContent = "Search this position";
+      var fen = fenInput.value.trim();
+      showToast(fen ? "Demo: searching games matching that FEN." : "Demo: searching games matching the current board.");
+    }, 900);
+  });
+
+})();
+</script>
+
+</body>
+</html>
